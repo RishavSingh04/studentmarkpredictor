@@ -9,6 +9,7 @@ Provides:
 """
 
 import json
+from datetime import datetime
 from pathlib import Path
 
 import joblib
@@ -38,6 +39,7 @@ BASE_DIR = Path(__file__).parent
 DATA_PATH = BASE_DIR / "student_performance.csv"
 MODEL_PATH = BASE_DIR / "model.joblib"
 METRICS_PATH = BASE_DIR / "metrics.json"
+SAVED_PREDICTIONS_PATH = BASE_DIR / "saved_predictions.csv"
 
 st.set_page_config(
     page_title="Student Performance Prediction System",
@@ -94,6 +96,10 @@ def render_predict_view(df: pd.DataFrame, model, best_stats: dict) -> None:
 
     # Initialize defaults in session_state so Reset works cleanly
     defaults = {
+        "student_name": "",
+        "student_class": "",
+        "student_section": "",
+        "student_roll": "",
         "hours_studied": 5.5,
         "attendance_pct": 85.0,
         "previous_score": 72.0,
@@ -116,7 +122,7 @@ def render_predict_view(df: pd.DataFrame, model, best_stats: dict) -> None:
             with hdr_c1:
                 st.markdown(
                     '<p class="section-heading">Student Profile</p>'
-                    '<p class="section-caption">Adjust academic and lifestyle factors to simulate score.</p>',
+                    '<p class="section-caption">Enter student details and adjust academic indicators.</p>',
                     unsafe_allow_html=True,
                 )
             with hdr_c2:
@@ -124,6 +130,16 @@ def render_predict_view(df: pd.DataFrame, model, best_stats: dict) -> None:
                     for key, val in defaults.items():
                         st.session_state[key] = val
                     st.rerun()
+
+            id_c1, id_c2, id_c3, id_c4 = st.columns([1.6, 0.9, 0.8, 1.0])
+            with id_c1:
+                student_name = st.text_input("Student Name", placeholder="e.g. Aarav Sharma", key="student_name")
+            with id_c2:
+                student_class = st.text_input("Class", placeholder="e.g. 12th", key="student_class")
+            with id_c3:
+                student_section = st.text_input("Section", placeholder="e.g. A", key="student_section")
+            with id_c4:
+                student_roll = st.text_input("Roll No.", placeholder="e.g. 104", key="student_roll")
 
             c1, c2 = st.columns(2)
             with c1:
@@ -194,6 +210,58 @@ def render_predict_view(df: pd.DataFrame, model, best_stats: dict) -> None:
             fig_bench.update_yaxes(title=None)
             fig_bench.update_layout(title="Cohort & Grade Benchmark", showlegend=False)
             st.plotly_chart(style_plotly_chart(fig_bench, height=220), use_container_width=True)
+
+    # Save & Display Named Student Predictions
+    save_col, msg_col = st.columns([1, 3])
+    with save_col:
+        save_clicked = st.button("Save Prediction", type="primary", use_container_width=True)
+    with msg_col:
+        if save_clicked:
+            if not student_name.strip():
+                st.warning("Please enter a Student Name before saving.")
+            else:
+                new_row = {
+                    "student_name": student_name.strip(),
+                    "class": student_class.strip() or "—",
+                    "section": student_section.strip() or "—",
+                    "roll_no": student_roll.strip() or "—",
+                    **input_data,
+                    "predicted_score": round(predicted_score, 1),
+                    "predicted_grade": tier_label,
+                    "saved_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                }
+                existing = (
+                    pd.read_csv(SAVED_PREDICTIONS_PATH)
+                    if SAVED_PREDICTIONS_PATH.exists()
+                    else pd.DataFrame()
+                )
+                updated = pd.concat([pd.DataFrame([new_row]), existing], ignore_index=True)
+                updated.to_csv(SAVED_PREDICTIONS_PATH, index=False)
+                st.success(f"Saved prediction for {student_name.strip()} ({predicted_score:.1f} / 100).")
+
+    if SAVED_PREDICTIONS_PATH.exists():
+        saved_df = pd.read_csv(SAVED_PREDICTIONS_PATH)
+        if not saved_df.empty:
+            with st.container(border=True):
+                s_hdr1, s_hdr2, s_hdr3 = st.columns([3, 1, 0.8])
+                with s_hdr1:
+                    st.markdown(
+                        f'<p class="section-heading">Saved Student Predictions ({len(saved_df)})</p>',
+                        unsafe_allow_html=True,
+                    )
+                with s_hdr2:
+                    st.download_button(
+                        "Export Saved CSV",
+                        data=saved_df.to_csv(index=False).encode("utf-8"),
+                        file_name="saved_student_predictions.csv",
+                        mime="text/csv",
+                        use_container_width=True,
+                    )
+                with s_hdr3:
+                    if st.button("Clear All", use_container_width=True):
+                        SAVED_PREDICTIONS_PATH.unlink(missing_ok=True)
+                        st.rerun()
+                st.dataframe(saved_df, use_container_width=True, hide_index=True)
 
 
 def render_analytics_view(df: pd.DataFrame) -> None:

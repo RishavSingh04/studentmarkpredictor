@@ -301,9 +301,31 @@
       grid-template-columns: repeat(3, 1fr);
       gap: 0.9rem;
     }
-    @media (max-width: 600px) {
-      .form-grid-2, .form-grid-3 { grid-template-columns: 1fr; }
+    .form-grid-4 {
+      display: grid;
+      grid-template-columns: 1.5fr 0.8fr 0.7fr 0.9fr;
+      gap: 0.75rem;
+      margin-bottom: 1.05rem;
+      padding-bottom: 1rem;
+      border-bottom: 1px solid #F1F5F9;
     }
+    @media (max-width: 600px) {
+      .form-grid-2, .form-grid-3, .form-grid-4 { grid-template-columns: 1fr; }
+    }
+
+    input[type="text"] {
+      width: 100%;
+      padding: 0.48rem 0.65rem;
+      font-family: inherit;
+      font-size: 0.84rem;
+      font-weight: 500;
+      color: var(--ink);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      outline: none;
+    }
+    input[type="text"]:focus { border-color: var(--accent); background: var(--surface); }
 
     .field label {
       display: flex;
@@ -543,9 +565,31 @@
             <div class="card-header">
               <div>
                 <h2 class="section-title">Student Profile</h2>
-                <p class="section-caption">Adjust study habits, attendance, and support indicators.</p>
+                <p class="section-caption">Enter student details and adjust academic indicators.</p>
               </div>
-              <button class="btn" id="reset-btn">Reset</button>
+              <div style="display:flex; gap:0.5rem;">
+                <button class="btn" id="reset-btn">Reset</button>
+                <button class="btn btn-primary" id="save-pred-btn">Save Prediction</button>
+              </div>
+            </div>
+
+            <div class="form-grid-4">
+              <div class="field">
+                <label>Student Name</label>
+                <input type="text" id="in-name" placeholder="e.g. Aarav Sharma" />
+              </div>
+              <div class="field">
+                <label>Class</label>
+                <input type="text" id="in-class" placeholder="e.g. 12th" />
+              </div>
+              <div class="field">
+                <label>Section</label>
+                <input type="text" id="in-section" placeholder="e.g. A" />
+              </div>
+              <div class="field">
+                <label>Roll No.</label>
+                <input type="text" id="in-roll" placeholder="e.g. 104" />
+              </div>
             </div>
 
             <div class="form-grid-2">
@@ -642,6 +686,35 @@
           <div class="card" style="flex:1;">
             <div id="chart-benchmark" style="height:245px;"></div>
           </div>
+        </div>
+      </div>
+
+      <!-- Saved Named Predictions Table -->
+      <div class="card" style="margin-top:1.25rem;">
+        <div class="card-header" style="margin-bottom:0.85rem; padding-bottom:0.75rem;">
+          <div>
+            <h2 class="section-title">Saved Student Predictions <span class="mono" id="saved-count" style="color:var(--accent); font-size:0.88rem;">(0)</span></h2>
+            <p class="section-caption">Named predictions stored locally in your browser. Export anytime as CSV.</p>
+          </div>
+          <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+            <button class="btn" id="export-saved-btn">Export Saved CSV</button>
+            <button class="btn" id="clear-saved-btn">Clear All</button>
+          </div>
+        </div>
+        <div id="saved-empty" style="font-size:0.85rem; color:var(--muted); padding:0.5rem 0;">
+          No saved predictions yet. Enter a student name, class, and section above, then click <strong>Save Prediction</strong>.
+        </div>
+        <div class="table-wrap" id="saved-table-wrap" style="display:none;">
+          <table>
+            <thead>
+              <tr>
+                <th>Student Name</th><th>Class</th><th>Section</th><th>Roll No.</th>
+                <th>Study Hrs</th><th>Attendance</th><th>Prev Score</th>
+                <th>Predicted Score</th><th>Grade</th><th>Saved At</th><th></th>
+              </tr>
+            </thead>
+            <tbody id="saved-tbody"></tbody>
+          </table>
         </div>
       </div>
     </section>
@@ -885,7 +958,123 @@
       document.querySelectorAll(".preset-btn").forEach((btn) => {
         btn.addEventListener("click", () => applyValues(presets[btn.dataset.preset]));
       });
-      document.getElementById("reset-btn").addEventListener("click", () => applyValues(presets.avg));
+      document.getElementById("reset-btn").addEventListener("click", () => {
+        document.getElementById("in-name").value = "";
+        document.getElementById("in-class").value = "";
+        document.getElementById("in-section").value = "";
+        document.getElementById("in-roll").value = "";
+        applyValues(presets.avg);
+      });
+
+      // Named Predictions Storage (localStorage)
+      const STORAGE_KEY = "student_saved_predictions_v1";
+      function esc(str) {
+        return String(str ?? "").replace(/[&<>"']/g, (m) => ({
+          "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+        }[m]));
+      }
+      function loadSaved() {
+        try {
+          return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+        } catch {
+          return [];
+        }
+      }
+      function persistSaved(list) {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+      }
+      function renderSavedTable() {
+        const list = loadSaved();
+        document.getElementById("saved-count").textContent = `(${list.length})`;
+        const emptyEl = document.getElementById("saved-empty");
+        const wrapEl = document.getElementById("saved-table-wrap");
+        if (!list.length) {
+          emptyEl.style.display = "block";
+          wrapEl.style.display = "none";
+          return;
+        }
+        emptyEl.style.display = "none";
+        wrapEl.style.display = "block";
+        document.getElementById("saved-tbody").innerHTML = list.map((item, idx) => `
+          <tr>
+            <td><strong>${esc(item.student_name)}</strong></td>
+            <td>${esc(item.student_class) || "—"}</td>
+            <td>${esc(item.section) || "—"}</td>
+            <td class="mono">${esc(item.roll_no) || "—"}</td>
+            <td class="mono">${item.hours_studied}</td>
+            <td class="mono">${item.attendance_pct}%</td>
+            <td class="mono">${item.previous_score}</td>
+            <td class="mono"><strong>${item.predicted_score}</strong></td>
+            <td>${item.predicted_grade}</td>
+            <td class="mono" style="font-size:0.78rem; color:var(--muted);">${item.saved_at}</td>
+            <td><button class="btn" style="padding:0.2rem 0.5rem; font-size:0.75rem;" data-del-idx="${idx}">Remove</button></td>
+          </tr>`).join("");
+        document.querySelectorAll("[data-del-idx]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const updated = loadSaved();
+            updated.splice(Number(btn.dataset.delIdx), 1);
+            persistSaved(updated);
+            renderSavedTable();
+          });
+        });
+      }
+
+      document.getElementById("save-pred-btn").addEventListener("click", () => {
+        const nameInput = document.getElementById("in-name");
+        const studentName = nameInput.value.trim();
+        if (!studentName) {
+          nameInput.focus();
+          nameInput.style.borderColor = "#DC2626";
+          setTimeout(() => { nameInput.style.borderColor = ""; }, 1500);
+          return;
+        }
+        const inp = {
+          hours_studied: Number(inputs.hours.value),
+          attendance_pct: Number(inputs.attendance.value),
+          previous_score: Number(inputs.prev.value),
+          sleep_hours: Number(inputs.sleep.value),
+          practice_tests_completed: Number(inputs.tests.value),
+          tutoring_sessions: Number(inputs.tutor.value),
+          extracurricular: inputs.extra.value,
+          internet_access: inputs.internet.value,
+          parental_support: inputs.support.value,
+        };
+        const { score } = predictWithBreakdown(inp);
+        const [grade] = classify(score);
+        const record = {
+          student_name: studentName,
+          student_class: document.getElementById("in-class").value.trim(),
+          section: document.getElementById("in-section").value.trim(),
+          roll_no: document.getElementById("in-roll").value.trim(),
+          ...inp,
+          predicted_score: Number(score.toFixed(1)),
+          predicted_grade: grade,
+          saved_at: new Date().toLocaleString(),
+        };
+        const list = loadSaved();
+        list.unshift(record);
+        persistSaved(list);
+        renderSavedTable();
+      });
+
+      document.getElementById("export-saved-btn").addEventListener("click", () => {
+        const list = loadSaved();
+        if (!list.length) return;
+        const cols = [
+          "student_name", "student_class", "section", "roll_no",
+          "hours_studied", "attendance_pct", "previous_score", "sleep_hours",
+          "practice_tests_completed", "tutoring_sessions", "extracurricular",
+          "internet_access", "parental_support", "predicted_score", "predicted_grade", "saved_at"
+        ];
+        const csvEscape = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+        const lines = [cols.join(","), ...list.map((r) => cols.map((c) => csvEscape(r[c])).join(","))];
+        downloadText("saved_student_predictions.csv", lines.join("\n"));
+      });
+
+      document.getElementById("clear-saved-btn").addEventListener("click", () => {
+        localStorage.removeItem(STORAGE_KEY);
+        renderSavedTable();
+      });
 
       function updatePredict() {
         document.getElementById("val-hours").textContent = Number(inputs.hours.value).toFixed(2);
@@ -1167,6 +1356,7 @@
       });
 
       updatePredict();
+      renderSavedTable();
     })();
   </script>
 </body>
